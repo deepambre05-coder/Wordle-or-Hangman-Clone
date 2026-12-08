@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wordle Clone</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    body {
+      background: #121213;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0;
+      padding: 1rem;
+    }
+    header {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #3a3a3c;
+      padding-bottom: 0.5rem;
+    }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.15rem; }
+    .stats { display: flex; gap: 0.6rem; align-items: center; font-size: 0.9rem; }
+    button {
+      background: #538d4e;
+      color: white;
+      border: none;
+      padding: 0.4rem 0.7rem;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    #reset-btn { background: #3a3a3c; }
+    #message { height: 1.4rem; font-weight: 600; color: #f5d76e; }
+
+    #board {
+      display: grid;
+      grid-template-rows: repeat(6, 56px);
+      gap: 6px;
+      margin: 1rem 0 1.5rem;
+    }
+    .row { display: grid; grid-template-columns: repeat(5, 56px); gap: 6px; }
+    .tile {
+      border: 2px solid #3a3a3c;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .correct { background: #538d4e; border-color: #538d4e; }
+    .present { background: #b59f3b; border-color: #b59f3b; }
+    .absent  { background: #3a3a3c; border-color: #3a3a3c; }
+
+    #keyboard { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 480px; }
+    .kb-row { display: flex; justify-content: center; gap: 5px; }
+    .key {
+      background: #818384;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      height: 48px;
+      min-width: 34px;
+      padding: 0 8px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .key.correct { background: #538d4e; }
+    .key.present { background: #b59f3b; }
+    .key.absent  { background: #3a3a3c; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>WORDLE</h1>
+    <div class="stats">
+      <span>Streak: <strong id="streak">0</strong></span>
+      <button id="share-btn" hidden>Share Grid</button>
+      <button id="reset-btn">New Word</button>
+    </div>
+  </header>
+
+  <p id="message" aria-live="polite"></p>
+  <main id="board"></main>
+  <section id="keyboard"></section>
+
+  <script>
+    const WORDS = ["REACT", "STACK", "LOGIC", "ARRAY", "DEBUG", "FRAME", "QUERY", "SWIFT"];
+    const ROWS = 6, COLS = 5;
+    const KB_LAYOUT = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+
+    let target = "";
+    let grid = [];
+    let results = [];
+    let currentRow = 0;
+    let currentCol = 0;
+    let gameOver = false;
+    let streak = Number(localStorage.getItem("wordle_streak") || 0);
+
+    const boardEl = document.getElementById("board");
+    const kbEl = document.getElementById("keyboard");
+    const msgEl = document.getElementById("message");
+    const streakEl = document.getElementById("streak");
+    const shareBtn = document.getElementById("share-btn");
+
+    function init() {
+      target = WORDS[Math.floor(Math.random() * WORDS.length)];
+      grid = Array.from({ length: ROWS }, () => Array(COLS).fill(""));
+      results = [];
+      currentRow = 0;
+      currentCol = 0;
+      gameOver = false;
+      shareBtn.hidden = true;
+      msgEl.textContent = "";
+      streakEl.textContent = streak;
+      renderBoard();
+      renderKeyboard();
+    }
+
+    function renderBoard() {
+      boardEl.innerHTML = "";
+      for (let r = 0; r < ROWS; r++) {
+        const rowEl = document.createElement("div");
+        rowEl.className = "row";
+        for (let c = 0; c < COLS; c++) {
+          const tile = document.createElement("div");
+          tile.className = "tile";
+          tile.id = `tile-${r}-${c}`;
+          tile.textContent = grid[r][c];
+          rowEl.appendChild(tile);
+        }
+        boardEl.appendChild(rowEl);
+      }
+    }
+
+    function renderKeyboard() {
+      kbEl.innerHTML = "";
+      KB_LAYOUT.forEach((rowStr, idx) => {
+        const rowEl = document.createElement("div");
+        rowEl.className = "kb-row";
+        const keys = rowStr.split("");
+        if (idx === 2) keys.unshift("ENTER");
+        if (idx === 2) keys.push("BACK");
+
+        keys.forEach((k) => {
+          const btn = document.createElement("button");
+          btn.className = "key";
+          btn.textContent = k === "BACK" ? "⌫" : k;
+          btn.dataset.key = k;
+          btn.onclick = () => handleInput(k);
+          rowEl.appendChild(btn);
+        });
+        kbEl.appendChild(rowEl);
+      });
+    }
+
+    function handleInput(key) {
+      if (gameOver) return;
+      if (key === "BACK" || key === "BACKSPACE") {
+        if (currentCol > 0) {
+          currentCol--;
+          grid[currentRow][currentCol] = "";
+          document.getElementById(`tile-${currentRow}-${currentCol}`).textContent = "";
+        }
+      } else if (key === "ENTER") {
+        submitGuess();
+      } else if (/^[A-Z]$/.test(key) && currentCol < COLS) {
+        grid[currentRow][currentCol] = key;
+        document.getElementById(`tile-${currentRow}-${currentCol}`).textContent = key;
+        currentCol++;
+      }
+    }
+
+    function submitGuess() {
+      if (currentCol < COLS) {
+        msgEl.textContent = "Not enough letters";
+        return;
+      }
+      msgEl.textContent = "";
+      const guess = grid[currentRow].join("");
+      const status = Array(COLS).fill("absent");
+      const targetChars = target.split("");
+
+      for (let i = 0; i < COLS; i++) {
+        if (guess[i] === targetChars[i]) {
+          status[i] = "correct";
+          targetChars[i] = null;
+        }
+      }
+      for (let i = 0; i < COLS; i++) {
+        if (status[i] !== "correct" && targetChars.includes(guess[i])) {
+          status[i] = "present";
+          targetChars[targetChars.indexOf(guess[i])] = null;
+        }
+      }
+
+      results.push(status);
+      status.forEach((state, i) => {
+        document.getElementById(`tile-${currentRow}-${i}`).classList.add(state);
+        const keyBtn = document.querySelector(`.key[data-key="${guess[i]}"]`);
+        if (keyBtn && !keyBtn.classList.contains("correct")) {
+          keyBtn.classList.remove("present", "absent");
+          keyBtn.classList.add(state);
+        }
+      });
+
+      if (guess === target) {
+        gameOver = true;
+        streak++;
+        localStorage.setItem("wordle_streak", streak);
+        streakEl.textContent = streak;
+        msgEl.textContent = `Solved in ${currentRow + 1}/6!`;
+        shareBtn.hidden = false;
+      } else if (currentRow === ROWS - 1) {
+        gameOver = true;
+        streak = 0;
+        localStorage.setItem("wordle_streak", 0);
+        streakEl.textContent = 0;
+        msgEl.textContent = `Word was ${target}`;
+        shareBtn.hidden = false;
+      } else {
+        currentRow++;
+        currentCol = 0;
+      }
+    }
+
+    shareBtn.onclick = async () => {
+      const emojiMap = { correct: "🟩", present: "🟨", absent: "⬛" };
+      const gridText = results
+        .map((row) => row.map((s) => emojiMap[s]).join(""))
+        .join("\n");
+      const score = results.at(-1).every((s) => s === "correct") ? results.length : "X";
+      const shareText = `Wordle Clone ${score}/6 | Streak: ${streak}\n\n${gridText}`;
+
+      await navigator.clipboard.writeText(shareText);
+      msgEl.textContent = "Result grid copied to clipboard!";
+    };
+
+    document.addEventListener("keydown", (e) => handleInput(e.key.toUpperCase()));
+    document.getElementById("reset-btn").onclick = init;
+
+    init();
+  </script>
+</body>
+</html>
